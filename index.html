@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Food Calorie Scanner</title>
+<style>
+:root{--bg:#f6f7f4;--card:#fff;--text:#1c2420;--muted:#5f6b64;--accent:#2f7d4f;--accent-t:#fff;--line:#dfe4dd;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#151a17;--card:#1f2622;--text:#e8eee9;--muted:#9aa89f;--accent:#5fb882;--accent-t:#0f1a13;--line:#303a34}}
+:root[data-theme="dark"]{--bg:#151a17;--card:#1f2622;--text:#e8eee9;--muted:#9aa89f;--accent:#5fb882;--accent-t:#0f1a13;--line:#303a34}
+html{color-scheme:light dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.45}
+main{max-width:520px;margin:0 auto;padding:16px}
+h1{font-size:1.4rem;margin:8px 0 2px}
+p.sub{color:var(--muted);margin:0 0 16px;font-size:.9rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:14px}
+.drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:180px;border:2px dashed var(--line);border-radius:12px;cursor:pointer;color:var(--muted);text-align:center;overflow:hidden}
+.drop img{max-width:100%;max-height:300px;display:block;border-radius:10px}
+button{font:inherit;border:0;border-radius:10px;padding:12px 16px;background:var(--accent);color:var(--accent-t);font-weight:600;cursor:pointer;width:100%;margin-top:10px}
+button.alt{background:transparent;color:var(--text);border:1px solid var(--line)}
+button:disabled{opacity:.5}
+input[type=text]{font:inherit;width:100%;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);margin-top:10px}
+.total{font-size:2rem;font-weight:700}
+.total small{font-size:.9rem;font-weight:500;color:var(--muted)}
+.macros{display:flex;gap:8px;margin:8px 0}
+.macros div{flex:1;background:var(--bg);border-radius:10px;padding:8px;text-align:center;font-size:.85rem}
+.macros b{display:block;font-size:1.05rem}
+.item{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--line);font-size:.95rem}
+.item span{color:var(--muted);font-size:.82rem;display:block}
+.note{color:var(--muted);font-size:.8rem;margin-top:8px}
+.err{color:#c0392b;font-size:.9rem;margin-top:8px}
+.wrap{overflow-x:auto}
+</style>
+</head>
+<body>
+<main>
+<h1>Food Calorie Scanner</h1>
+<p class="sub">Snap or upload a photo of your meal for an estimated calorie count.</p>
+
+<div class="card">
+  <label class="drop" id="drop" for="file">
+    <span id="ph">Tap to choose a photo from your gallery</span>
+    <img id="preview" alt="Selected food" hidden>
+  </label>
+  <input type="file" id="file" accept="image/*" hidden>
+  <input type="file" id="cam" accept="image/*" capture="environment" hidden>
+  <button class="alt" id="camBtn" type="button">Take a photo with camera</button>
+  <input type="text" id="hint" placeholder="Optional: add details (e.g. 'nasi lemak, less rice')">
+  <button id="go" disabled>Scan food</button>
+  <div id="status" class="note"></div>
+  <div id="error" class="err"></div>
+</div>
+
+<div class="card" id="result" hidden>
+  <div class="total"><span id="kcal">0</span> <small>kcal (estimated total)</small></div>
+  <div class="macros">
+    <div><b id="p">0g</b>Protein</div>
+    <div><b id="c">0g</b>Carbs</div>
+    <div><b id="f">0g</b>Fat</div>
+  </div>
+  <div class="wrap" id="items"></div>
+  <div class="note" id="notes"></div>
+  <div class="note">Estimates only, based on how the photo looks. Portion size and cooking oil can change the numbers a lot.</div>
+</div>
+</main>
+
+<script>
+(function(){
+  var file=document.getElementById('file'),preview=document.getElementById('preview'),ph=document.getElementById('ph'),
+      go=document.getElementById('go'),statusEl=document.getElementById('status'),errEl=document.getElementById('error'),
+      hint=document.getElementById('hint'),result=document.getElementById('result');
+  // Paste your Apps Script web app URL (ends in /exec) here:
+  var SCRIPT_URL='https://script.google.com/macros/s/AKfycbyXQS2v57PjXmgDLNQn_sC9zEGs66Gb4p9J_OO83FaAOSsKbdX09LBA2_sdH--Dr2i_/exec';
+  var blob=null;
+  if(SCRIPT_URL.indexOf('PASTE_')===0){errEl.textContent='Set SCRIPT_URL in this file first.';}
+
+  function toBase64(b){
+    return new Promise(function(res,rej){
+      var r=new FileReader();
+      r.onload=function(){res(String(r.result).split(',')[1]);};
+      r.onerror=function(){rej(new Error('read'));};
+      r.readAsDataURL(b);
+    });
+  }
+
+  function shrink(f){
+    return new Promise(function(res,rej){
+      var url=URL.createObjectURL(f),img=new Image();
+      img.onload=function(){
+        var max=1024,r=Math.min(1,max/Math.max(img.width,img.height));
+        var cv=document.createElement('canvas');cv.width=Math.round(img.width*r);cv.height=Math.round(img.height*r);
+        cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);
+        cv.toBlob(function(b){URL.revokeObjectURL(url);b?res(b):rej(new Error('encode'));},'image/jpeg',0.82);
+      };
+      img.onerror=function(){URL.revokeObjectURL(url);rej(new Error('load'));};
+      img.src=url;
+    });
+  }
+
+  var cam=document.getElementById('cam');
+  document.getElementById('camBtn').addEventListener('click',function(){cam.click();});
+  function onPick(inp){
+    var f=inp.files&&inp.files[0];if(!f)return;
+    errEl.textContent='';result.hidden=true;
+    shrink(f).then(function(b){
+      blob=b;preview.src=URL.createObjectURL(b);preview.hidden=false;ph.hidden=true;go.disabled=false;
+    }).catch(function(){errEl.textContent='Could not read that image. Try another photo.';});
+    inp.value='';
+  }
+  file.addEventListener('change',function(){onPick(file);});
+  cam.addEventListener('change',function(){onPick(cam);});
+
+  function esc(n){return Number(n)||0;}
+  function line(label,sub,val){
+    var d=document.createElement('div');d.className='item';
+    var l=document.createElement('div'),s=document.createElement('span');
+    l.textContent=label;s.textContent=sub;l.appendChild(s);
+    var r=document.createElement('div');r.textContent=val;
+    d.appendChild(l);d.appendChild(r);return d;
+  }
+
+  go.addEventListener('click',function(){
+    if(!blob)return;
+    if(SCRIPT_URL.indexOf('PASTE_')===0){errEl.textContent='Set SCRIPT_URL in this file first.';return;}
+    errEl.textContent='';result.hidden=true;go.disabled=true;
+    statusEl.textContent='Analysing your food...';
+    toBase64(blob).then(function(b64){
+      return fetch(SCRIPT_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
+        body:JSON.stringify({image:b64,mime:'image/jpeg',note:hint.value.trim()})});
+    }).then(function(r){return r.json();}).then(function(resp){
+      if(resp.error)throw new Error(resp.error);
+      var d=resp.result||{};
+      var items=Array.isArray(d.items)?d.items:[];
+      var total=esc(d.total_kcal)||items.reduce(function(a,i){return a+esc(i.kcal);},0);
+      var P=0,C=0,F=0,box=document.getElementById('items');box.textContent='';
+      items.forEach(function(i){
+        P+=esc(i.protein_g);C+=esc(i.carbs_g);F+=esc(i.fat_g);
+        box.appendChild(line(String(i.name||'Food'),String(i.portion||''),esc(i.kcal)+' kcal'));
+      });
+      document.getElementById('kcal').textContent=Math.round(total);
+      document.getElementById('p').textContent=Math.round(P)+'g';
+      document.getElementById('c').textContent=Math.round(C)+'g';
+      document.getElementById('f').textContent=Math.round(F)+'g';
+      document.getElementById('notes').textContent=String(d.notes||'');
+      result.hidden=false;
+    }).catch(function(){
+      errEl.textContent='Could not analyse this photo. Check your connection and try again.';
+    }).then(function(){go.disabled=false;statusEl.textContent='';});
+  });
+})();
+</script>
+</body>
+</html>
